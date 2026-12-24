@@ -69,3 +69,134 @@ describe("[I] configs/plugins/mermaid-reporter-plugin", () => {
     );
   });
 });
+
+function assertReadableGraph(pOutput, pLabels, pDependencies) {
+  const lNodes = new Map(
+    [...pOutput.matchAll(/^\s*(?:subgraph )?(\w+)\["([^"]*)"\]$/gm)].map(
+      ([, pId, pLabel]) => [pLabel, pId],
+    ),
+  );
+  const lEdges = [...pOutput.matchAll(/^(\w+)-->(\w+)$/gm)].map(
+    ([, pFrom, pTo]) => [pFrom, pTo],
+  );
+
+  deepEqual([...lNodes.keys()].sort(), [...pLabels].sort());
+  deepEqual(
+    new Set(lNodes.values()).size,
+    lNodes.size,
+    "distinct module and directory paths must have distinct node identifiers",
+  );
+  deepEqual(
+    lEdges,
+    pDependencies.map(([pFrom, pTo]) => [lNodes.get(pFrom), lNodes.get(pTo)]),
+  );
+  return lNodes;
+}
+
+describe("[I] report/mermaid readable node identity", () => {
+  it("keeps colliding module names and their dependency distinct", () => {
+    const lResult = {
+      modules: [
+        { source: "foo-bar.js", dependencies: [{ resolved: "foo_bar.js" }] },
+        { source: "foo_bar.js", dependencies: [] },
+      ],
+    };
+
+    assertReadableGraph(
+      mermaid(lResult, { minify: false }).output,
+      ["foo-bar.js", "foo_bar.js"],
+      [["foo-bar.js", "foo_bar.js"]],
+    );
+  });
+
+  it("keeps colliding directories and their modules distinct", () => {
+    const lResult = {
+      modules: [
+        {
+          source: "dir.one/a-b.js",
+          dependencies: [{ resolved: "dir_one/a_b.js" }],
+        },
+        { source: "dir_one/a_b.js", dependencies: [] },
+      ],
+    };
+
+    assertReadableGraph(
+      mermaid(lResult, { minify: false }).output,
+      ["dir.one", "a-b.js", "dir_one", "a_b.js"],
+      [["a-b.js", "a_b.js"]],
+    );
+  });
+
+  it("avoids natural suffixes and reuses IDs for repeated dependency targets", () => {
+    const lResult = {
+      modules: [
+        { source: "foo_bar.js_1", dependencies: [] },
+        {
+          source: "foo-bar.js",
+          dependencies: [
+            { resolved: "foo_bar.js" },
+            { resolved: "foo.bar.js" },
+          ],
+        },
+        {
+          source: "foo_bar.js",
+          dependencies: [{ resolved: "foo_bar.js_1" }],
+        },
+        {
+          source: "foo.bar.js",
+          dependencies: [{ resolved: "foo_bar.js_1" }],
+        },
+      ],
+    };
+
+    assertReadableGraph(
+      mermaid(lResult, { minify: false }).output,
+      ["foo_bar.js_1", "foo-bar.js", "foo_bar.js", "foo.bar.js"],
+      [
+        ["foo-bar.js", "foo_bar.js"],
+        ["foo-bar.js", "foo.bar.js"],
+        ["foo_bar.js", "foo_bar.js_1"],
+        ["foo.bar.js", "foo_bar.js_1"],
+      ],
+    );
+  });
+
+  it("keeps directory and module IDs distinct while preserving focus highlights", () => {
+    const lResult = {
+      modules: [
+        {
+          source: "folder-name/entry.js",
+          dependencies: [{ resolved: "folder_name" }],
+          matchesFocus: true,
+        },
+        { source: "folder_name", dependencies: [] },
+      ],
+    };
+    const lOutput = mermaid(lResult, { minify: false }).output;
+    const lNodes = assertReadableGraph(
+      lOutput,
+      ["folder-name", "entry.js", "folder_name"],
+      [["entry.js", "folder_name"]],
+    );
+
+    deepEqual(lOutput.match(/^style .+$/gm), [
+      "style " + lNodes.get("entry.js") + " fill:lime,color:black",
+    ]);
+  });
+
+  it("keeps readable allocation local to each report and minified output unchanged", () => {
+    const lResult = {
+      modules: [
+        { source: "foo-bar.js", dependencies: [{ resolved: "foo_bar.js" }] },
+        { source: "foo_bar.js", dependencies: [] },
+      ],
+    };
+    const lFirstOutput = mermaid(lResult, { minify: false }).output;
+
+    deepEqual(mermaid(lResult, { minify: false }).output, lFirstOutput);
+    deepEqual(
+      mermaid(lResult, { minify: true }).output,
+      'flowchart LR\n\n0["foo-bar.js"]\n1["foo_bar.js"]\n0-->1\n',
+    );
+  });
+});

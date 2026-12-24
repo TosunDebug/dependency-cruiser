@@ -148,6 +148,19 @@ function hashModuleNames(pModules, pMinify) {
     }
   }
 
+  if (!pMinify) {
+    const lUsedNodeNames = new Set();
+    for (const [lName, lNodeName] of lNamesHashMap) {
+      let lUniqueNodeName = lNodeName;
+      while (lUsedNodeNames.has(lUniqueNodeName)) {
+        lCount += 1;
+        lUniqueNodeName = lNodeName + "_" + lCount;
+      }
+      lUsedNodeNames.add(lUniqueNodeName);
+      lNamesHashMap.set(lName, lUniqueNodeName);
+    }
+  }
+
   return lNamesHashMap;
 }
 
